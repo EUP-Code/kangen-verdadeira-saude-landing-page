@@ -1,0 +1,52 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --ivm-orange: #f36b21;
+  --ivm-blue: #1b3a5c;
+  --ivm-yellow: #f5c518;
+}
+
+html,
+body {
+  min-height: 100%;
+}
+
+body {
+  @apply bg-ivm-gray text-ivm-blue antialiased;
+}
+
+input,
+select,
+textarea {
+  @apply w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-ivm-blue outline-none transition;
+}
+
+input:focus,
+select:focus,
+textarea:focus {
+  @apply border-ivm-orange ring-2 ring-ivm-orange/20;
+}
+
+label {
+  @apply mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500;
+}
+
+@layer components {
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl bg-ivm-orange px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-ivm-orange-dark disabled:cursor-not-allowed disabled:opacity-60;
+  }
+
+  .btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-ivm-blue transition hover:bg-slate-50;
+  }
+
+  .btn-ghost {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-3 py-2 text-sm font-medium text-ivm-blue hover:bg-slate-100;
+  }
+
+  .card {
+    @apply rounded-2xl border border-white/80 bg-white p-5 shadow-card;
+  }
+}
