@@ -60,6 +60,7 @@ export default function ColaboradorForm({ initialData, mode = 'create' }) {
   const [form, setForm] = useState({
     ...EMPTY_COLABORADOR,
     ...hydrateColaborador(initialData || {}),
+    senha_portal: '',
   });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -101,6 +102,7 @@ export default function ColaboradorForm({ initialData, mode = 'create' }) {
 
     setBusy(true);
     setError('');
+
     const endpoint = mode === 'edit' ? `/api/colaboradores/${initialData.id}` : '/api/colaboradores';
     const method = mode === 'edit' ? 'PUT' : 'POST';
     const response = await fetch(endpoint, {
@@ -109,12 +111,35 @@ export default function ColaboradorForm({ initialData, mode = 'create' }) {
       body: JSON.stringify(form),
     });
     const data = await response.json();
-    setBusy(false);
 
     if (!response.ok) {
+      setBusy(false);
       setError(data.error || 'Não foi possível salvar.');
       return;
     }
+
+    const colaboradorId = mode === 'edit' ? initialData.id : data.item?.id;
+    if (colaboradorId && form.atestado_medico) {
+      const docResponse = await fetch('/api/documentos', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          colaborador_id: colaboradorId,
+          titulo_documento: 'Atestado médico',
+          tipo_documento: 'Atestado',
+          arquivo_url: form.atestado_medico,
+          observacao: 'Arquivo enviado na ficha cadastral.',
+        }),
+      });
+      const docData = await docResponse.json().catch(() => ({}));
+      if (!docResponse.ok) {
+        setBusy(false);
+        setError(docData.error || 'Colaborador salvo, mas não foi possível registrar o atestado no histórico.');
+        return;
+      }
+    }
+
+    setBusy(false);
     router.push('/dashboard');
     router.refresh();
   };
@@ -157,6 +182,13 @@ export default function ColaboradorForm({ initialData, mode = 'create' }) {
           <Input label="CEP" name="cep" value={form.cep} onChange={handleChange} />
           <Input label="E-mail corporativo" name="email_corporativo" type="email" value={form.email_corporativo} onChange={handleChange} />
           <Input label="E-mail pessoal" name="email_pessoal" type="email" value={form.email_pessoal} onChange={handleChange} />
+          <Input
+            label={mode === 'edit' ? 'Redefinir senha do portal (opcional)' : 'Senha do portal do colaborador'}
+            name="senha_portal"
+            type="password"
+            value={form.senha_portal}
+            onChange={handleChange}
+          />
           <Input label="Telefone" name="telefone" value={form.telefone} onChange={handleChange} />
           <Input label="Contato de emergência" name="contato_emergencia_nome" value={form.contato_emergencia_nome} onChange={handleChange} />
         </div>

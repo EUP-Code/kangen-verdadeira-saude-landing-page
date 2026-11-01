@@ -5,6 +5,15 @@ export const TOKEN_MAX_AGE = 60 * 60 * 8;
 
 export const NIVEIS_ACESSO = ['MASTER', 'ADMIN', 'OPERADOR'];
 
+export const PERFIL_RH = 'RH';
+export const PERFIL_COLABORADOR = 'COLABORADOR';
+
+export const PRIORIDADES_INFORME = ['Informativo', 'Importante', 'Obrigatório'];
+
+export const STATUS_DOCUMENTO = ['Enviado', 'Em Análise', 'Aprovado', 'Recusado'];
+
+export const ENVIADO_POR = ['RH', 'Colaborador'];
+
 export const TIPOS_VINCULO = ['CLT', 'PJ', 'Estagiário', 'Jovem Aprendiz', 'Voluntário'];
 
 export const GENEROS = ['Feminino', 'Masculino', 'Não binário', 'Prefiro não informar'];
@@ -38,6 +47,8 @@ export const PAGE_SIZE = 10;
 
 export const BUCKET_FOTOS = 'colaboradores-fotos';
 export const BUCKET_ATESTADOS = 'atestados-medicos';
+export const BUCKET_ASSINATURAS = 'assinaturas-digitais';
+export const BUCKET_DOCUMENTOS = 'documentos-colaborador';
 
 export const FORM_STEPS = [
   { id: 'pessoais', label: 'Dados pessoais' },

@@ -3,9 +3,9 @@
 @tailwind utilities;
 
 :root {
-  --ivm-orange: #f36b21;
-  --ivm-blue: #1b3a5c;
-  --ivm-yellow: #f5c518;
+  --ivm-orange: #f26422;
+  --ivm-blue: #152c3d;
+  --ivm-yellow: #f4b41a;
 }
 
 html,

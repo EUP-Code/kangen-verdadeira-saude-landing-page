@@ -1,11 +1,19 @@
 import { NextResponse } from 'next/server';
 import { getSession, jsonError } from '@/lib/auth';
 import { getSupabaseAdmin } from '@/lib/supabase-admin';
-import { BUCKET_ATESTADOS, BUCKET_FOTOS } from '@/lib/constants';
+import {
+  BUCKET_ASSINATURAS,
+  BUCKET_ATESTADOS,
+  BUCKET_DOCUMENTOS,
+  BUCKET_FOTOS,
+} from '@/lib/constants';
+import { isColaboradorSession, isRhSession } from '@/lib/session';
 
 const BUCKETS = {
   foto: BUCKET_FOTOS,
   atestado: BUCKET_ATESTADOS,
+  assinatura: BUCKET_ASSINATURAS,
+  documento: BUCKET_DOCUMENTOS,
 };
 
 /**
@@ -22,6 +30,13 @@ export async function POST(request) {
 
   if (!file || typeof file === 'string') return jsonError('Arquivo é obrigatório.');
   if (!bucket) return jsonError('Tipo de upload inválido.');
+
+  if (isColaboradorSession(session) && !['assinatura', 'documento'].includes(kind)) {
+    return jsonError('Colaborador só pode enviar assinatura ou documentos.', 403);
+  }
+  if (!isRhSession(session) && !isColaboradorSession(session)) {
+    return jsonError('Sem permissão de upload.', 403);
+  }
 
   const ext = (file.name.split('.').pop() || 'bin').toLowerCase();
   const path = `${session.id}/${Date.now()}-${crypto.randomUUID()}.${ext}`;

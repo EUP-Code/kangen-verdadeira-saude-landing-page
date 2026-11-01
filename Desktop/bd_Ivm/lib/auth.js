@@ -26,13 +26,33 @@ export async function verifyPassword(password, hash) {
 }
 
 /**
- * @param {{ id: string, nome: string, email: string, nivel_acesso: string }} user
+ * @typedef {{
+ *  id: string,
+ *  nome: string,
+ *  email: string,
+ *  nivel_acesso: string,
+ *  tipo: 'RH' | 'COLABORADOR',
+ *  onboarding_completo?: boolean
+ * }} Session
+ */
+
+/**
+ * @param {{
+ *  id: string,
+ *  nome: string,
+ *  email: string,
+ *  nivel_acesso: string,
+ *  tipo?: 'RH' | 'COLABORADOR',
+ *  onboarding_completo?: boolean
+ * }} user
  */
 export async function signToken(user) {
   return new SignJWT({
     nome: user.nome,
     email: user.email,
     nivel_acesso: user.nivel_acesso,
+    tipo: user.tipo || 'RH',
+    onboarding_completo: Boolean(user.onboarding_completo),
   })
     .setProtectedHeader({ alg: 'HS256' })
     .setSubject(user.id)
@@ -43,14 +63,20 @@ export async function signToken(user) {
 
 /**
  * @param {string} token
+ * @returns {Promise<Session>}
  */
 export async function verifyToken(token) {
   const { payload } = await jwtVerify(token, getSecret());
+  const tipo = payload.tipo === 'COLABORADOR' || payload.nivel_acesso === 'COLABORADOR'
+    ? 'COLABORADOR'
+    : 'RH';
   return {
     id: payload.sub,
     nome: payload.nome,
     email: payload.email,
     nivel_acesso: payload.nivel_acesso,
+    tipo,
+    onboarding_completo: Boolean(payload.onboarding_completo),
   };
 }
 

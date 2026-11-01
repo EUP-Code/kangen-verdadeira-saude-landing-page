@@ -5,14 +5,22 @@ import { useRouter } from 'next/navigation';
 import BrandLogo from '@/components/BrandLogo';
 
 /**
- * Tela pública de autenticação do RH.
+ * Tela pública de autenticação do RH e do portal do colaborador.
  */
 export default function LoginPage() {
   const router = useRouter();
+  const [perfil, setPerfil] = useState('RH');
   const [email, setEmail] = useState('master@ivm.org.br');
   const [senha, setSenha] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+
+  const handlePerfil = (next) => {
+    setPerfil(next);
+    setError('');
+    setEmail(next === 'RH' ? 'master@ivm.org.br' : 'colaborador@ivm.org.br');
+    setSenha('');
+  };
 
   const handleSubmit = async (event) => {
     event.preventDefault();
@@ -23,14 +31,14 @@ export default function LoginPage() {
       const response = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, senha }),
+        body: JSON.stringify({ email, senha, perfil }),
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) {
         setError(data.error || 'Não foi possível entrar.');
         return;
       }
-      router.replace('/dashboard');
+      router.replace(data.redirectTo || (perfil === 'COLABORADOR' ? '/portal' : '/dashboard'));
     } catch {
       setError('Falha de conexão. Tente novamente.');
     } finally {
@@ -50,7 +58,7 @@ export default function LoginPage() {
             Cuidar de quem faz o Instituto Viva Melhor acontecer.
           </h1>
           <p className="mt-4 text-white/80">
-            Painel corporativo para cadastro, ficha e acompanhamento de colaboradores e voluntários.
+            Painel corporativo de RH, onboarding com assinatura eletrônica, informes e gestão documental.
           </p>
         </div>
         <p className="relative z-10 text-xs text-white/50">© {new Date().getFullYear()} Instituto Viva Melhor</p>
@@ -61,8 +69,25 @@ export default function LoginPage() {
           <div className="mb-8 flex justify-center lg:hidden">
             <BrandLogo />
           </div>
-          <h2 className="text-2xl font-extrabold text-ivm-blue">Acesso do RH</h2>
+          <h2 className="text-2xl font-extrabold text-ivm-blue">Acesso ao sistema</h2>
           <p className="mt-1 text-sm text-slate-500">Entre com sua conta institucional.</p>
+
+          <div className="mt-5 grid grid-cols-2 rounded-2xl bg-slate-100 p-1">
+            <button
+              type="button"
+              className={`rounded-xl px-3 py-2 text-sm font-bold ${perfil === 'RH' ? 'bg-white text-ivm-orange shadow-sm' : 'text-slate-500'}`}
+              onClick={() => handlePerfil('RH')}
+            >
+              RH
+            </button>
+            <button
+              type="button"
+              className={`rounded-xl px-3 py-2 text-sm font-bold ${perfil === 'COLABORADOR' ? 'bg-white text-ivm-orange shadow-sm' : 'text-slate-500'}`}
+              onClick={() => handlePerfil('COLABORADOR')}
+            >
+              Colaborador
+            </button>
+          </div>
 
           <div className="mt-6">
             <label htmlFor="email">E-mail</label>
@@ -88,7 +113,7 @@ export default function LoginPage() {
           {error ? <p className="mt-4 text-sm text-red-600">{error}</p> : null}
 
           <button type="submit" className="btn-primary mt-6 w-full" disabled={busy}>
-            {busy ? 'Entrando…' : 'Entrar'}
+            {busy ? 'Entrando…' : perfil === 'RH' ? 'Entrar no painel' : 'Entrar no portal'}
           </button>
         </form>
       </section>

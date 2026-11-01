@@ -3,6 +3,7 @@
 import Badge from '@/components/Badge';
 import { isAtivo } from '@/lib/colaboradores';
 import { formatDate } from '@/lib/dates';
+import { isOnboardingCompleto } from '@/lib/onboarding';
 import { PAGE_SIZE } from '@/lib/constants';
 
 /**
@@ -33,13 +34,14 @@ export default function ColaboradoresTable({ items, total, page, onPage, onOpen 
               <th className="px-4 py-3 font-semibold">Vínculo</th>
               <th className="px-4 py-3 font-semibold">Admissão</th>
               <th className="px-4 py-3 font-semibold">Status</th>
+              <th className="px-4 py-3 font-semibold">Onboarding</th>
               <th className="px-4 py-3 font-semibold" />
             </tr>
           </thead>
           <tbody>
             {items.length === 0 ? (
               <tr>
-                <td colSpan={7} className="px-4 py-10 text-center text-slate-500">
+                <td colSpan={8} className="px-4 py-10 text-center text-slate-500">
                   Nenhum colaborador encontrado.
                 </td>
               </tr>
@@ -71,6 +73,9 @@ export default function ColaboradoresTable({ items, total, page, onPage, onOpen 
                   <td className="px-4 py-3">{formatDate(item.data_admissao)}</td>
                   <td className="px-4 py-3">
                     <Badge>{isAtivo(item) ? 'Ativo' : 'Inativo'}</Badge>
+                  </td>
+                  <td className="px-4 py-3">
+                    <Badge>{isOnboardingCompleto(item) ? 'Concluído' : 'Pendente'}</Badge>
                   </td>
                   <td className="px-4 py-3">
                     <button

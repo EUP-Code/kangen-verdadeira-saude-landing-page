@@ -8,6 +8,8 @@ import BrandLogo from '@/components/BrandLogo';
 const NAV = [
   { href: '/dashboard', label: 'Dashboard', icon: '▣' },
   { href: '/colaboradores/novo', label: 'Novo colaborador', icon: '+' },
+  { href: '/informes', label: 'Informes', icon: '✦' },
+  { href: '/documentos', label: 'Documentos', icon: '▤' },
   { href: '/usuarios', label: 'Contas do RH', icon: '⚙', masterOnly: true },
 ];
 
@@ -42,7 +44,7 @@ export default function AppShell({ children }) {
         </div>
         <nav className="flex-1 space-y-1 px-3 py-4">
           {items.map((item) => {
-            const active = pathname === item.href;
+            const active = pathname === item.href || (item.href !== '/dashboard' && pathname.startsWith(item.href));
             return (
               <Link
                 key={item.href}

@@ -8,7 +8,7 @@ import ColaboradoresTable from '@/components/ColaboradoresTable';
 import MetricCard from '@/components/MetricCard';
 import { TIPOS_VINCULO } from '@/lib/constants';
 
-const EMPTY_METRICS = { total: 0, ativos: 0, voluntarios: 0, unidades: 0 };
+const EMPTY_METRICS = { total: 0, ativos: 0, voluntarios: 0, unidades: 0, onboarding_pendente: 0 };
 
 /**
  * Dashboard principal com métricas, busca e ficha lateral.
@@ -87,11 +87,12 @@ export default function DashboardPage() {
         </Link>
       </div>
 
-      <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
         <MetricCard label="Total de colaboradores" value={metrics.total} accent="bg-ivm-orange" />
         <MetricCard label="Ativos" value={metrics.ativos} accent="bg-emerald-500" />
         <MetricCard label="Voluntários" value={metrics.voluntarios} accent="bg-ivm-yellow" />
         <MetricCard label="Unidades de trabalho" value={metrics.unidades} accent="bg-ivm-blue" />
+        <MetricCard label="Onboarding pendente" value={metrics.onboarding_pendente} accent="bg-ivm-orange-dark" />
       </div>
 
       <div className="mb-4 grid gap-3 md:grid-cols-3">

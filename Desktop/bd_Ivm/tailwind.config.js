@@ -9,12 +9,12 @@ module.exports = {
     extend: {
       colors: {
         ivm: {
-          orange: '#F36B21',
-          'orange-dark': '#D45A16',
-          blue: '#1B3A5C',
-          'blue-dark': '#122843',
-          yellow: '#F5C518',
-          'yellow-dark': '#D4A90F',
+          orange: '#F26422',
+          'orange-dark': '#D4551B',
+          blue: '#152C3D',
+          'blue-dark': '#0E1E2A',
+          yellow: '#F4B41A',
+          'yellow-dark': '#D49A12',
           gray: '#F5F7FA',
         },
       },

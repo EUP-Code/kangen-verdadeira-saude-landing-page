@@ -49,6 +49,17 @@ export function formatDate(value) {
 }
 
 /**
+ * Data e hora no fuso local (pt-BR).
+ * @param {string | null | undefined} value
+ */
+export function formatDateTime(value) {
+  if (!value) return '—';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '—';
+  return date.toLocaleString('pt-BR');
+}
+
+/**
  * @param {unknown} value
  * @returns {string}
  */

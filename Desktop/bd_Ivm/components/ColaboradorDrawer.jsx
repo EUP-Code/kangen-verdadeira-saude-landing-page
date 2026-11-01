@@ -4,8 +4,9 @@ import Link from 'next/link';
 import Accordion from '@/components/Accordion';
 import Badge from '@/components/Badge';
 import Field from '@/components/Field';
-import { formatDate, formatMoney } from '@/lib/dates';
+import { formatDate, formatDateTime, formatMoney } from '@/lib/dates';
 import { isAtivo } from '@/lib/colaboradores';
+import { isOnboardingCompleto } from '@/lib/onboarding';
 
 /**
  * Painel lateral com a ficha completa do colaborador.
@@ -20,6 +21,12 @@ export default function ColaboradorDrawer({ colaborador, canDelete, onClose, onD
   if (!colaborador) return null;
 
   const ativo = isAtivo(colaborador);
+  const onboardingOk = isOnboardingCompleto(colaborador);
+
+  const handleExportPdf = () => {
+    window.open(`/api/colaboradores/${colaborador.id}/pdf`, '_blank', 'noopener,noreferrer');
+  };
+
   const handleDelete = () => {
     if (confirm('Excluir permanentemente este colaborador?')) {
       onDelete(colaborador.id);
@@ -57,6 +64,7 @@ export default function ColaboradorDrawer({ colaborador, canDelete, onClose, onD
               <div className="mt-2 flex gap-2">
                 {colaborador.tipo_vinculo ? <Badge>{colaborador.tipo_vinculo}</Badge> : null}
                 <Badge>{ativo ? 'Ativo' : 'Inativo'}</Badge>
+                <Badge>{onboardingOk ? 'Concluído' : 'Pendente'}</Badge>
               </div>
             </div>
           </div>
@@ -160,9 +168,35 @@ export default function ColaboradorDrawer({ colaborador, canDelete, onClose, onD
               <Field label="Nível do responsável" value={colaborador.nivel_acesso_rh} />
             </div>
           </Accordion>
+
+          <Accordion title="Onboarding e assinatura eletrônica" defaultOpen>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Sala Segura" value={colaborador.aceite_sala_segura} />
+              <Field label="Código de Conduta" value={colaborador.aceite_codigo_conduta} />
+              <Field label="Saúde e Bem-Estar" value={colaborador.aceite_saude_bem_estar} />
+              <Field label="Data/hora do aceite" value={formatDateTime(colaborador.data_aceite_termos)} />
+              <Field label="Tipo de assinatura" value={colaborador.tipo_assinatura} />
+              <Field label="Nome na assinatura" value={colaborador.nome_assinatura} />
+            </div>
+            {colaborador.assinatura_digital_url ? (
+              <div className="mt-3 rounded-xl border border-slate-100 bg-slate-50 p-3">
+                <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Assinatura eletrônica</p>
+                <img
+                  src={colaborador.assinatura_digital_url}
+                  alt="Assinatura eletrônica"
+                  className="h-24 w-full rounded-lg bg-white object-contain"
+                />
+              </div>
+            ) : (
+              <p className="mt-2 text-sm text-slate-500">Onboarding ainda não concluído.</p>
+            )}
+          </Accordion>
         </div>
 
         <footer className="flex gap-2 border-t border-slate-100 p-4">
+          <button type="button" onClick={handleExportPdf} className="btn-secondary">
+            Exportar PDF
+          </button>
           <Link href={`/colaboradores/${colaborador.id}/editar`} className="btn-primary flex-1">
             Editar ficha
           </Link>

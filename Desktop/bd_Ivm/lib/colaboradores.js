@@ -125,6 +125,17 @@ export function isAtivo(colaborador) {
 }
 
 /**
+ * Remove o hash de senha da visão da API.
+ * @param {Record<string, unknown>} data
+ */
+export function toPublicColaborador(data) {
+  if (!data) return data;
+  const next = { ...data };
+  delete next.senha_hash;
+  return next;
+}
+
+/**
  * Hidrata o formulário com datas no formato YYYY-MM-DD.
  * @param {Record<string, unknown>} data
  */
