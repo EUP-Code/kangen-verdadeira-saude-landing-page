@@ -12,6 +12,7 @@
     "docs": "node scripts/generate-docs.js"
   },
   "dependencies": {
+    "@netlify/plugin-nextjs": "^5.16.6",
     "@supabase/supabase-js": "2.45.4",
     "bcryptjs": "^2.4.3",
     "jose": "^5.9.6",
