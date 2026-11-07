@@ -42,6 +42,7 @@ export async function GET(request) {
   const { searchParams } = new URL(request.url);
   const colaboradorId = searchParams.get('colaborador_id') || '';
   const status = searchParams.get('status') || '';
+  const somenteAssinados = searchParams.get('somente_assinados') === 'true';
   const grupoTipo = searchParams.get('grupo_tipo') || '';
   const grupoValor = searchParams.get('grupo_valor') || '';
 
@@ -59,6 +60,10 @@ export async function GET(request) {
 
   if (status && STATUS_DOCUMENTO.includes(status)) {
     query = query.eq('status', status);
+  }
+
+  if (somenteAssinados) {
+    query = query.not('assinado_em', 'is', null);
   }
 
   if (!isColaboradorSession(session) && grupoTipo && grupoValor) {

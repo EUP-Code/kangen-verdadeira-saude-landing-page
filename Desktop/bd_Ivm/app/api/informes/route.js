@@ -12,13 +12,11 @@ export async function GET() {
   if (!session) return jsonError('Não autenticado.', 401);
 
   const supabase = getSupabaseAdmin();
-  const { data, error } = await supabase
+  let query = supabase
     .from('informes_rh')
     .select('id, titulo, conteudo, prioridade, criado_por, criado_em, usuarios_rh(nome)')
     .order('criado_em', { ascending: false })
     .limit(80);
-
-  if (error) return jsonError(error.message, 500);
 
   let statusMap = {};
   if (session.tipo === 'COLABORADOR' || session.nivel_acesso === 'COLABORADOR') {
@@ -29,10 +27,18 @@ export async function GET() {
         .eq('colaborador_id', session.id);
 
       statusMap = Object.fromEntries((leituraData || []).map((item) => [item.informe_id, item.status]));
+
+      const ids = Object.keys(statusMap);
+      if (!ids.length) return NextResponse.json({ items: [] });
+
+      query = query.in('id', ids);
     } catch {
-      statusMap = {};
+      return NextResponse.json({ items: [] });
     }
   }
+
+  const { data, error } = await query;
+  if (error) return jsonError(error.message, 500);
 
   const items = (data || []).map((item) => ({
     ...item,
@@ -60,6 +66,7 @@ export async function POST(request) {
   const prioridade = ['Informativo', 'Importante', 'Obrigatório', 'Obrigatorio'].includes(prioridadeRaw)
     ? prioridadeRaw
     : 'Informativo';
+  const destinatarioId = String(body?.colaborador_id || body?.destinatario_id || '').trim();
 
   if (!titulo || !conteudo) return jsonError('Título e conteúdo são obrigatórios.');
 
@@ -76,5 +83,39 @@ export async function POST(request) {
     .single();
 
   if (error) return jsonError(error.message, 400);
+
+  if (destinatarioId) {
+    const { error: statusError } = await supabase
+      .from('colaborador_informe_status')
+      .insert({
+        informe_id: data.id,
+        colaborador_id: destinatarioId,
+        status: 'Pendente',
+      });
+
+    if (statusError) return jsonError(statusError.message, 400);
+  } else {
+    const { data: colaboradores, error: colaboradoresError } = await supabase
+      .from('colaboradores')
+      .select('id')
+      .is('data_desligamento', null);
+
+    if (colaboradoresError) return jsonError(colaboradoresError.message, 400);
+
+    const rows = (colaboradores || []).map((colaborador) => ({
+      informe_id: data.id,
+      colaborador_id: colaborador.id,
+      status: 'Pendente',
+    }));
+
+    if (rows.length) {
+      const { error: statusError } = await supabase
+        .from('colaborador_informe_status')
+        .insert(rows);
+
+      if (statusError) return jsonError(statusError.message, 400);
+    }
+  }
+
   return NextResponse.json({ item: data }, { status: 201 });
 }

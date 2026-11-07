@@ -13,6 +13,7 @@ export default function DocumentosRhPage() {
   const [items, setItems] = useState([]);
   const [colaboradores, setColaboradores] = useState([]);
   const [status, setStatus] = useState('');
+  const [somenteAssinados, setSomenteAssinados] = useState(false);
   const [grupoTipoFiltro, setGrupoTipoFiltro] = useState('unidade_de_trabalho');
   const [grupoValorFiltro, setGrupoValorFiltro] = useState('');
   const [opcoesGrupo, setOpcoesGrupo] = useState([]);
@@ -37,6 +38,7 @@ export default function DocumentosRhPage() {
 
   const limparFiltros = () => {
     setStatus('');
+    setSomenteAssinados(false);
     setGrupoTipoFiltro('unidade_de_trabalho');
     setGrupoValorFiltro('');
   };
@@ -44,6 +46,7 @@ export default function DocumentosRhPage() {
   const load = useCallback(async () => {
     const params = new URLSearchParams();
     if (status) params.set('status', status);
+    if (somenteAssinados) params.set('somente_assinados', 'true');
     if (grupoTipoFiltro && grupoValorFiltro) {
       params.set('grupo_tipo', grupoTipoFiltro);
       params.set('grupo_valor', grupoValorFiltro);
@@ -56,7 +59,7 @@ export default function DocumentosRhPage() {
       return;
     }
     setItems(data.items || []);
-  }, [status, grupoTipoFiltro, grupoValorFiltro]);
+  }, [status, somenteAssinados, grupoTipoFiltro, grupoValorFiltro]);
 
   useEffect(() => {
     loadColaboradores();
@@ -149,10 +152,47 @@ export default function DocumentosRhPage() {
     if (response.ok) load();
   };
 
+  const totalDocumentos = items.length;
+  const documentosPendentes = items.filter((item) => item.status !== 'Aprovado').length;
+  const documentosAssinados = items.filter((item) => Boolean(item.assinado_em)).length;
+  const documentosAnalise = items.filter((item) => item.status === 'Em Análise').length;
+  const colaboradoresPendentesAssinatura = Object.values(
+    items
+      .filter((item) => item.requer_assinatura && item.status_leitura !== 'Lido' && !item.assinado_em)
+      .reduce((acc, item) => {
+        const nome = item.colaboradores?.nome_completo || 'Colaborador sem nome';
+        const key = item.colaborador_id || nome;
+        if (!acc[key]) {
+          acc[key] = { id: item.colaborador_id, nome, documentos: [] };
+        }
+        acc[key].documentos.push({ id: item.id, titulo: item.titulo_documento, status: item.status });
+        return acc;
+      }, {})
+  ).sort((a, b) => a.nome.localeCompare(b.nome));
+
   return (
     <AppShell>
       <h2 className="text-2xl font-extrabold">Gestão documental</h2>
       <p className="mb-6 text-sm text-slate-500">Solicite, anexe e aprove documentos dos colaboradores.</p>
+
+      <div className="mb-6 grid gap-3 md:grid-cols-4">
+        <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">
+          <p className="text-xs font-semibold uppercase tracking-[0.08em] text-slate-500">Total</p>
+          <p className="mt-2 text-2xl font-extrabold text-slate-900">{totalDocumentos}</p>
+        </div>
+        <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4">
+          <p className="text-xs font-semibold uppercase tracking-[0.08em] text-amber-700">Pendentes</p>
+          <p className="mt-2 text-2xl font-extrabold text-amber-900">{documentosPendentes}</p>
+        </div>
+        <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4">
+          <p className="text-xs font-semibold uppercase tracking-[0.08em] text-emerald-700">Assinados</p>
+          <p className="mt-2 text-2xl font-extrabold text-emerald-900">{documentosAssinados}</p>
+        </div>
+        <div className="rounded-2xl border border-sky-200 bg-sky-50 p-4">
+          <p className="text-xs font-semibold uppercase tracking-[0.08em] text-sky-700">Em análise</p>
+          <p className="mt-2 text-2xl font-extrabold text-sky-900">{documentosAnalise}</p>
+        </div>
+      </div>
 
       <form onSubmit={handleCreate} className="card mb-6 grid gap-4 md:grid-cols-2">
         <div className="md:col-span-2">
@@ -249,6 +289,17 @@ export default function DocumentosRhPage() {
           </select>
         </div>
 
+        <div className="flex items-end">
+          <label className="flex w-full cursor-pointer items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-3 text-sm font-medium text-slate-700">
+            <input
+              type="checkbox"
+              checked={somenteAssinados}
+              onChange={(event) => setSomenteAssinados(event.target.checked)}
+            />
+            Apenas assinados
+          </label>
+        </div>
+
         <div>
           <label htmlFor="grupo_tipo_filtro">Agrupar por</label>
           <select
@@ -275,7 +326,7 @@ export default function DocumentosRhPage() {
           </select>
         </div>
 
-        <div className="flex items-end">
+        <div className="flex items-end md:col-span-4">
           <button type="button" className="btn-secondary w-full" onClick={limparFiltros}>
             Limpar filtros
           </button>
@@ -284,41 +335,73 @@ export default function DocumentosRhPage() {
 
       {error ? <p className="mb-4 text-sm text-red-600">{error}</p> : null}
 
-      <div className="space-y-3">
-        {items.map((item) => (
-          <article key={item.id} className="card flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <p className="font-bold">{item.titulo_documento}</p>
-              <p className="text-xs text-slate-500">
-                {item.colaboradores?.nome_completo || 'Colaborador'} · {item.enviado_por} · {formatDateTime(item.criado_em)}
-              </p>
-              {item.observacao ? <p className="mt-1 text-xs text-slate-500">{item.observacao}</p> : null}
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge>{item.status}</Badge>
-              {item.arquivo_url ? (
-                <a href={item.arquivo_url} target="_blank" rel="noreferrer" className="btn-secondary">
-                  Abrir
-                </a>
-              ) : (
-                <span className="text-xs text-slate-500">Aguardando arquivo</span>
-              )}
-              <span className="text-xs text-slate-500">
-                {item.requer_assinatura ? `Assinatura: ${item.status_leitura || 'Pendente'}` : `Leitura: ${item.status_leitura || 'Pendente'}`}
-              </span>
-              <select
-                value={item.status}
-                onChange={(event) => handleStatus(item.id, event.target.value)}
-                className="w-auto"
-              >
-                {STATUS_DOCUMENTO.map((option) => (
-                  <option key={option} value={option}>{option}</option>
-                ))}
-              </select>
-            </div>
-          </article>
-        ))}
-      </div>
+      {items.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50 p-8 text-center">
+          <p className="text-base font-semibold text-slate-700">Nenhum documento encontrado.</p>
+          <p className="mt-1 text-sm text-slate-500">Ajuste os filtros ou cadastre um novo documento para visualizar a lista.</p>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {items.map((item) => (
+            <article key={item.id} className="card border-l-4 border-ivm-blue bg-white p-4 shadow-sm">
+              <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+                <div className="min-w-0 flex-1">
+                  <div className="mb-2 flex flex-wrap items-center gap-2">
+                    <Badge>{item.status}</Badge>
+                    {item.requer_assinatura ? (
+                      <span className="rounded-full bg-sky-50 px-2 py-1 text-[10px] font-bold uppercase tracking-[0.08em] text-sky-700">
+                        Assinatura
+                      </span>
+                    ) : (
+                      <span className="rounded-full bg-slate-100 px-2 py-1 text-[10px] font-bold uppercase tracking-[0.08em] text-slate-600">
+                        Leitura
+                      </span>
+                    )}
+                  </div>
+
+                  <p className="text-lg font-extrabold text-slate-900">{item.titulo_documento}</p>
+                  <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
+                    <span>{item.colaboradores?.nome_completo || 'Colaborador'}</span>
+                    <span>•</span>
+                    <span>{item.enviado_por}</span>
+                    <span>•</span>
+                    <span>{formatDateTime(item.criado_em)}</span>
+                  </div>
+
+                  {item.observacao ? <p className="mt-2 text-sm text-slate-600">{item.observacao}</p> : null}
+                </div>
+
+                <div className="flex shrink-0 flex-col items-stretch gap-2 md:items-end">
+                  <div className="flex flex-wrap items-center gap-2 md:justify-end">
+                    {item.arquivo_url ? (
+                      <a href={item.arquivo_url} target="_blank" rel="noreferrer" className="btn-secondary">
+                        Abrir
+                      </a>
+                    ) : (
+                      <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600">
+                        Sem arquivo
+                      </span>
+                    )}
+                    <span className="text-xs text-slate-500">
+                      {item.requer_assinatura ? `Assinatura: ${item.status_leitura || 'Pendente'}` : `Leitura: ${item.status_leitura || 'Pendente'}`}
+                    </span>
+                  </div>
+
+                  <select
+                    value={item.status}
+                    onChange={(event) => handleStatus(item.id, event.target.value)}
+                    className="w-full md:w-auto"
+                  >
+                    {STATUS_DOCUMENTO.map((option) => (
+                      <option key={option} value={option}>{option}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
     </AppShell>
   );
 }

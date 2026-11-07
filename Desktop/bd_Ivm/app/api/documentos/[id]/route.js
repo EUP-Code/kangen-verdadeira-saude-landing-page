@@ -1,3 +1,4 @@
+import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { NextResponse } from 'next/server';
 import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
 import { getSession, jsonError } from '@/lib/auth';
@@ -22,7 +23,155 @@ function detectImageFormat(buffer) {
   return null;
 }
 
-async function buildSignedDocumentBuffer({ originalUrl, signatureUrl, nomeAssinatura }) {
+function clampNumber(value, min, max) {
+  return Math.min(max, Math.max(min, Number(value) || 0));
+}
+
+async function resolveSignatureAnchorFromDocument({ originalBuffer, pageWidth, pageHeight, signatureWidth, signatureHeight }) {
+  try {
+    const pdfJs = await pdfjsLib.getDocument({ data: originalBuffer }).promise;
+    const page = await pdfJs.getPage(1);
+    const textContent = await page.getTextContent();
+
+    const items = (textContent.items || [])
+      .map((item) => ({
+        text: String(item.str || '').trim(),
+        x: Number(item.transform?.[4] ?? 0),
+        y: Number(item.transform?.[5] ?? 0),
+        width: Number(item.width ?? 0),
+      }))
+      .filter((item) => item.text && item.x >= 0 && item.y >= 0);
+
+    const defaultAnchor = {
+      x: clampNumber(42, 12, Math.max(12, pageWidth - signatureWidth - 12)),
+      y: clampNumber(42, 12, Math.max(12, pageHeight - signatureHeight - 12)),
+    };
+
+    if (items.length === 0) return defaultAnchor;
+
+    const bottomItems = items.filter((item) => item.y <= pageHeight * 0.82 && item.y >= 24);
+    if (bottomItems.length === 0) return defaultAnchor;
+
+    const groups = new Map();
+    for (const item of bottomItems) {
+      const key = Math.round(item.y / 6);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(item);
+    }
+
+    const fieldGroups = [...groups.values()]
+      .map((group) => {
+        const ordered = [...group].sort((a, b) => a.x - b.x);
+        const minX = ordered[0]?.x ?? 0;
+        const maxX = ordered[ordered.length - 1]?.x + (ordered[ordered.length - 1]?.width ?? 0);
+        const avgY = ordered.reduce((sum, item) => sum + item.y, 0) / ordered.length;
+        const hasLabelKeyword = ordered.some((item) => /(nome|contratante|contratado|assinatura|rubrica|cargo|data|funcionario|representante|colaborador)/i.test(item.text));
+        const hasLineLikeDensity = ordered.length >= 2;
+        const leftBound = Math.min(...ordered.map((item) => item.x));
+        const rightBound = Math.max(...ordered.map((item) => item.x + (item.width || 0)));
+
+        return {
+          y: avgY,
+          x: leftBound + (rightBound - leftBound) / 2,
+          width: Math.max(30, rightBound - leftBound),
+          leftBound,
+          rightBound,
+          items: ordered,
+          rank: hasLabelKeyword || hasLineLikeDensity ? 1 : 0,
+        };
+      })
+      .filter((group) => group.rank === 1)
+      .sort((a, b) => b.y - a.y);
+
+    if (fieldGroups.length > 0) {
+      const selected = fieldGroups[0];
+      const signatureCenterX = clampNumber(selected.leftBound + (selected.rightBound - selected.leftBound) * 0.45, 12, Math.max(12, pageWidth - signatureWidth - 12));
+      const signatureY = clampNumber(selected.y - 24, 12, Math.max(12, pageHeight - signatureHeight - 12));
+
+      return {
+        x: signatureCenterX - signatureWidth / 2,
+        y: signatureY,
+      };
+    }
+
+    const sorted = [...bottomItems].sort((a, b) => b.y - a.y);
+    const candidate = sorted[0];
+    const x = clampNumber(candidate.x, 12, Math.max(12, pageWidth - signatureWidth - 12));
+    const y = clampNumber(candidate.y - 18, 12, Math.max(12, pageHeight - signatureHeight - 12));
+    return { x, y };
+  } catch {
+    return {
+      x: clampNumber(42, 12, Math.max(12, pageWidth - signatureWidth - 12)),
+      y: clampNumber(42, 12, Math.max(12, pageHeight - signatureHeight - 12)),
+    };
+  }
+}
+
+function normalizeSignaturePosition({ signaturePosition, pageWidth, pageHeight, defaultWidth, defaultHeight }) {
+  const width = Number(signaturePosition?.width ?? defaultWidth ?? 150);
+  const height = Number(signaturePosition?.height ?? defaultHeight ?? 50);
+  const safeWidth = clampNumber(width, 30, Math.max(30, pageWidth - 20));
+  const safeHeight = clampNumber(height, 20, Math.max(20, pageHeight - 20));
+
+  if (signaturePosition && Number.isFinite(Number(signaturePosition.x)) && Number.isFinite(Number(signaturePosition.y))) {
+    const x = Number(signaturePosition.x);
+    const y = Number(signaturePosition.y);
+
+    if (x > 1 || y > 1) {
+      return {
+        x: clampNumber(x, 0, Math.max(0, pageWidth - safeWidth)),
+        y: clampNumber(y, 0, Math.max(0, pageHeight - safeHeight)),
+        width: safeWidth,
+        height: safeHeight,
+      };
+    }
+  }
+
+  const normalizedX = clampNumber(Number(signaturePosition?.x ?? 0.72), 0, 1);
+  const normalizedY = clampNumber(Number(signaturePosition?.y ?? 0.82), 0, 1);
+
+  return {
+    x: clampNumber(normalizedX * pageWidth, 0, Math.max(0, pageWidth - safeWidth)),
+    y: clampNumber((normalizedY * pageHeight) - safeHeight, 0, Math.max(0, pageHeight - safeHeight)),
+    width: safeWidth,
+    height: safeHeight,
+  };
+}
+
+function buildPdfImagePlacement({ signaturePosition, pageWidth, pageHeight, containerWidth, containerHeight }) {
+  if (!signaturePosition) {
+    return { x: 0, y: 0, width: 150, height: 50 };
+  }
+
+  const hasDomCoordinates = Number.isFinite(Number(signaturePosition.left)) && Number.isFinite(Number(signaturePosition.top));
+  if (!hasDomCoordinates) {
+    return {
+      x: clampNumber(Number(signaturePosition.x ?? 0), 0, Math.max(0, pageWidth)),
+      y: clampNumber(Number(signaturePosition.y ?? 0), 0, Math.max(0, pageHeight)),
+      width: clampNumber(Number(signaturePosition.width ?? 150), 0, Math.max(0, pageWidth)),
+      height: clampNumber(Number(signaturePosition.height ?? 50), 0, Math.max(0, pageHeight)),
+    };
+  }
+
+  const safeContainerWidth = Number(containerWidth) > 0 ? Number(containerWidth) : pageWidth;
+  const safeContainerHeight = Number(containerHeight) > 0 ? Number(containerHeight) : pageHeight;
+  const scaleX = pageWidth / safeContainerWidth;
+  const scaleY = pageHeight / safeContainerHeight;
+
+  const x = Number((Number(signaturePosition.left) * scaleX).toFixed(2));
+  const y = Number((pageHeight - ((Number(signaturePosition.top) + Number(signaturePosition.height || 0)) * scaleY)).toFixed(2));
+  const width = Number((Number(signaturePosition.width || 0) * scaleX).toFixed(2));
+  const height = Number((Number(signaturePosition.height || 0) * scaleY).toFixed(2));
+
+  return {
+    x,
+    y,
+    width,
+    height,
+  };
+}
+
+async function buildSignedDocumentBuffer({ originalUrl, signatureUrl, nomeAssinatura, signaturePosition = { x: 0.76, y: 0.84 } }) {
   const response = await fetch(originalUrl);
   if (!response.ok) throw new Error('Não foi possível obter o documento original para assinar.');
 
@@ -79,14 +228,32 @@ async function buildSignedDocumentBuffer({ originalUrl, signatureUrl, nomeAssina
 
       const signatureWidth = Math.min(180, Math.max(110, pageWidth * 0.28));
       const signatureHeight = signatureWidth * 0.38;
-      const x = pageWidth / 2 - signatureWidth / 2;
-      const y = 38;
+      const resolvedPlacement = normalizeSignaturePosition({
+        signaturePosition,
+        pageWidth,
+        pageHeight,
+        defaultWidth: signatureWidth,
+        defaultHeight: signatureHeight,
+      });
+
+      const pdfDrawPlacement = buildPdfImagePlacement({
+        signaturePosition: {
+          x: Number(signaturePosition?.x ?? resolvedPlacement.x),
+          y: Number(signaturePosition?.y ?? resolvedPlacement.y),
+          width: Number(signaturePosition?.width ?? resolvedPlacement.width),
+          height: Number(signaturePosition?.height ?? resolvedPlacement.height),
+        },
+        pageWidth,
+        pageHeight,
+        containerWidth: pageWidth,
+        containerHeight: pageHeight,
+      });
 
       page.drawImage(image, {
-        x,
-        y,
-        width: signatureWidth,
-        height: signatureHeight,
+        x: pdfDrawPlacement.x,
+        y: pdfDrawPlacement.y,
+        width: pdfDrawPlacement.width,
+        height: pdfDrawPlacement.height,
       });
     } catch (error) {
       console.error('Falha ao incorporar assinatura no PDF:', error);
@@ -178,6 +345,12 @@ export async function PUT(request, { params }) {
             originalUrl: arquivoUrl,
             signatureUrl: assinaturaUrl,
             nomeAssinatura: body.nome_assinatura || colaborador?.nome_completo || session.nome,
+            signaturePosition: {
+              x: Number(body.assinatura_posicao_x ?? body.signature_position?.x ?? 0.72),
+              y: Number(body.assinatura_posicao_y ?? body.signature_position?.y ?? 0.82),
+              width: Number(body.assinatura_largura ?? body.signature_position?.width ?? 0),
+              height: Number(body.assinatura_altura ?? body.signature_position?.height ?? 0),
+            },
           });
 
           const signedPath = `${session.id}/${Date.now()}-documento-assinado-${crypto.randomUUID()}.pdf`;

@@ -1,9 +1,272 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Badge from '@/components/Badge';
 import ColaboradorShell from '@/components/ColaboradorShell';
 import { formatDateTime } from '@/lib/dates';
+
+if (typeof window !== 'undefined') {
+  pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString();
+}
+
+const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
+
+const SIGNATURE_DEFAULT_SIZE = {
+  width: 220,
+  height: 70,
+};
+
+function clampRectToPage(rect, pageSize) {
+  if (!pageSize || !pageSize.width || !pageSize.height) {
+    return rect;
+  }
+
+  const width = clamp(Number(rect.width) || SIGNATURE_DEFAULT_SIZE.width, 60, pageSize.width);
+  const height = clamp(Number(rect.height) || SIGNATURE_DEFAULT_SIZE.height, 28, pageSize.height);
+
+  return {
+    left: clamp(Number(rect.left) || 0, 0, Math.max(0, pageSize.width - width)),
+    top: clamp(Number(rect.top) || 0, 0, Math.max(0, pageSize.height - height)),
+    width,
+    height,
+  };
+}
+
+function convertDomRectToPdfPlacement({ rect, pageWidthCss, pageHeightCss, pageSizeInPoints }) {
+  if (!pageWidthCss || !pageHeightCss || !pageSizeInPoints) {
+    return {
+      x: 0,
+      y: 0,
+      width: rect.width,
+      height: rect.height,
+    };
+  }
+
+  const containerWidth = Number(pageWidthCss) || 1;
+  const containerHeight = Number(pageHeightCss) || 1;
+  const pdfWidth = Number(pageSizeInPoints.width) || containerWidth;
+  const pdfHeight = Number(pageSizeInPoints.height) || containerHeight;
+
+  const scaleX = pdfWidth / containerWidth;
+  const scaleY = pdfHeight / containerHeight;
+
+  const finalX = Number((rect.left * scaleX).toFixed(2));
+  const finalY = Number((pdfHeight - ((rect.top + rect.height) * scaleY)).toFixed(2));
+  const finalWidth = Number((rect.width * scaleX).toFixed(2));
+  const finalHeight = Number((rect.height * scaleY).toFixed(2));
+
+  return {
+    x: finalX,
+    y: finalY,
+    width: finalWidth,
+    height: finalHeight,
+  };
+}
+
+function SignaturePlacementEditor({ pageSize, signatureRect, onChange, signatureUrl, pageSurfaceRef, pageCanvasRef }) {
+  const dragRef = useRef(null);
+
+  const updateRect = (nextRect) => {
+    const bounded = clampRectToPage(nextRect, pageSize);
+    onChange({
+      left: Math.round(bounded.left),
+      top: Math.round(bounded.top),
+      width: Math.round(bounded.width),
+      height: Math.round(bounded.height),
+    });
+  };
+
+  const handlePointerMove = (event) => {
+    const state = dragRef.current;
+    if (!state) return;
+
+    const pageRect = (pageCanvasRef?.current || pageSurfaceRef?.current)?.getBoundingClientRect();
+    if (!pageRect) return;
+
+    const localX = event.clientX - pageRect.left;
+    const localY = event.clientY - pageRect.top;
+    const deltaX = localX - state.startLocalX;
+    const deltaY = localY - state.startLocalY;
+
+    if (state.mode === 'move') {
+      updateRect({
+        ...state.startRect,
+        left: localX - state.pointerOffsetX,
+        top: localY - state.pointerOffsetY,
+      });
+      return;
+    }
+
+    const nextWidth = clamp(state.startRect.width + deltaX, 60, pageSize.width - state.startRect.left);
+    const nextHeight = clamp(nextWidth / 3.2, 28, pageSize.height - state.startRect.top);
+
+    updateRect({
+      ...state.startRect,
+      width: nextWidth,
+      height: nextHeight,
+    });
+  };
+
+  const handlePointerUp = () => {
+    dragRef.current = null;
+  };
+
+  return (
+    <div
+      className="absolute inset-0"
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
+      onPointerLeave={handlePointerUp}
+      style={{ width: pageSize.width || '100%', height: pageSize.height || '100%' }}
+    >
+      <div
+        className="absolute z-10 rounded-2xl border border-ivm-blue/40 bg-white/80 shadow-lg backdrop-blur-sm"
+        style={{
+          left: signatureRect.left,
+          top: signatureRect.top,
+          width: signatureRect.width,
+          height: signatureRect.height,
+          cursor: 'move',
+        }}
+        onPointerDown={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+
+          const pageRect = (pageCanvasRef?.current || pageSurfaceRef?.current)?.getBoundingClientRect();
+          const localX = pageRect ? event.clientX - pageRect.left : 0;
+          const localY = pageRect ? event.clientY - pageRect.top : 0;
+          dragRef.current = {
+            mode: 'move',
+            startLocalX: localX,
+            startLocalY: localY,
+            pointerOffsetX: localX - signatureRect.left,
+            pointerOffsetY: localY - signatureRect.top,
+            startRect: signatureRect,
+          };
+        }}
+      >
+        <div className="pointer-events-none flex h-full w-full items-center justify-center overflow-hidden rounded-2xl bg-white/70 px-2">
+          <img src={signatureUrl} alt="Assinatura" className="h-full w-full object-contain" draggable={false} />
+        </div>
+
+        <div
+          className="absolute bottom-1.5 right-1.5 rounded-md border-2 border-white bg-slate-900 shadow-md"
+          style={{ width: 12, height: 12, cursor: 'nwse-resize' }}
+          onPointerDown={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+
+            const pageRect = (pageCanvasRef?.current || pageSurfaceRef?.current)?.getBoundingClientRect();
+            const localX = pageRect ? event.clientX - pageRect.left : 0;
+            const localY = pageRect ? event.clientY - pageRect.top : 0;
+            dragRef.current = {
+              mode: 'resize',
+              startLocalX: localX,
+              startLocalY: localY,
+              pointerOffsetX: localX - signatureRect.left,
+              pointerOffsetY: localY - signatureRect.top,
+              startRect: signatureRect,
+            };
+          }}
+        />
+      </div>
+    </div>
+  );
+}
+
+function PdfDocumentPreview({ src, signatureUrl, signatureRect, onSignatureRectChange, onPagePdfSizeChange, pageNumber = 1, pageSurfaceRef, pageCanvasRef }) {
+  const canvasRef = useRef(null);
+  const previewRef = useRef(null);
+  const [pageRenderSize, setPageRenderSize] = useState({ width: 595, height: 842 });
+  const [pagePdfSize, setPagePdfSize] = useState({ width: 595, height: 842 });
+
+  useEffect(() => {
+    if (!src) return;
+
+    let active = true;
+    const renderPdf = async () => {
+      const response = await fetch(src);
+      const buffer = await response.arrayBuffer();
+      const pdf = await pdfjsLib.getDocument({ data: buffer }).promise;
+      const page = await pdf.getPage(pageNumber);
+      const baseViewport = page.getViewport({ scale: 1 });
+      const viewport = page.getViewport({ scale: 1.15 });
+      const canvas = canvasRef.current;
+      if (!canvas || !active) return;
+
+      const context = canvas.getContext('2d');
+      canvas.width = viewport.width;
+      canvas.height = viewport.height;
+      canvas.style.width = `${viewport.width}px`;
+      canvas.style.height = `${viewport.height}px`;
+      canvas.style.display = 'block';
+      canvas.style.background = 'white';
+      canvas.style.maxWidth = '100%';
+      canvas.style.objectFit = 'contain';
+
+      await page.render({ canvasContext: context, viewport }).promise;
+
+      const nextPageSize = { width: canvas.width || viewport.width, height: canvas.height || viewport.height };
+      const nextPdfSize = { width: baseViewport.width, height: baseViewport.height };
+      setPageRenderSize(nextPageSize);
+      setPagePdfSize(nextPdfSize);
+      onPagePdfSizeChange?.(nextPdfSize);
+    };
+
+    renderPdf().catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [onPagePdfSizeChange, pageNumber, src]);
+
+  const safeSignatureRect = clampRectToPage(signatureRect, pageRenderSize);
+  const livePlacement = convertDomRectToPdfPlacement({
+    rect: safeSignatureRect,
+    pageWidthCss: pageRenderSize.width,
+    pageHeightCss: pageRenderSize.height,
+    pageSizeInPoints: pagePdfSize,
+  });
+
+  return (
+    <div
+      ref={previewRef}
+      className="relative mx-auto overflow-auto rounded-2xl border border-slate-200 bg-slate-100"
+      style={{ maxWidth: '100%', maxHeight: '75vh', width: 'fit-content', padding: '8px' }}
+    >
+      <div
+        ref={pageSurfaceRef}
+        className="relative"
+        style={{
+          width: pageRenderSize.width,
+          height: pageRenderSize.height,
+          maxWidth: '100%',
+        }}
+      >
+        <canvas ref={(node) => {
+          canvasRef.current = node;
+          if (pageCanvasRef) pageCanvasRef.current = node;
+        }} className="block bg-white" />
+
+        <div
+          className="pointer-events-none absolute left-2 top-2 z-20 rounded-full border border-slate-200 bg-white/90 px-2 py-1 text-[10px] font-bold uppercase tracking-wide text-slate-700 shadow-sm"
+          style={{ transform: 'translateZ(0)' }}
+        >
+          PDF: X {livePlacement.x.toFixed(1)} · Y {livePlacement.y.toFixed(1)}
+        </div>
+
+        <SignaturePlacementEditor
+          pageSize={pageRenderSize}
+          signatureRect={safeSignatureRect}
+          onChange={onSignatureRectChange}
+          signatureUrl={signatureUrl}
+          pageSurfaceRef={pageSurfaceRef}
+          pageCanvasRef={pageCanvasRef}
+        />
+      </div>
+    </div>
+  );
+}
 
 /**
  * Repositório de documentos do colaborador com upload direto e assinatura eletrônica.
@@ -16,6 +279,24 @@ export default function PortalDocumentosPage() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [assinandoBusy, setAssinandoBusy] = useState(false);
+  const [busca, setBusca] = useState('');
+  const [dataFiltro, setDataFiltro] = useState('');
+  const [statusFiltro, setStatusFiltro] = useState('todos');
+  const [assinaturaRect, setAssinaturaRect] = useState({
+    left: 140,
+    top: 540,
+    width: 220,
+    height: 70,
+  });
+  const [assinaturaPdfPlacement, setAssinaturaPdfPlacement] = useState({
+    x: 0,
+    y: 0,
+    width: 220,
+    height: 70,
+  });
+  const pageSurfaceRef = useRef(null);
+  const pageCanvasRef = useRef(null);
+  const pdfPageSizeRef = useRef({ width: 595, height: 842 });
 
   const load = useCallback(async () => {
     const response = await fetch('/api/documentos');
@@ -37,6 +318,22 @@ export default function PortalDocumentosPage() {
     load();
     loadUsuario();
   }, [load, loadUsuario]);
+
+  const filteredItems = useMemo(() => {
+    const termo = busca.trim().toLowerCase();
+
+    return items.filter((item) => {
+      const matchesBusca = !termo
+        || [item.titulo_documento, item.observacao, item.enviado_por].some((valor) => String(valor || '').toLowerCase().includes(termo));
+      const matchesData = !dataFiltro || String(item.criado_em || '').slice(0, 10) === dataFiltro;
+      const isAssinado = Boolean(item.assinado_em);
+      const matchesStatus =
+        statusFiltro === 'todos'
+          || (statusFiltro === 'assinado' ? isAssinado : !isAssinado);
+
+      return matchesBusca && matchesData && matchesStatus;
+    });
+  }, [items, busca, dataFiltro, statusFiltro]);
 
   const handleUploadFile = async (file, kind = 'documento') => {
     const form = new FormData();
@@ -127,6 +424,7 @@ export default function PortalDocumentosPage() {
       setError('A assinatura eletrônica cadastrada no onboarding ainda não foi registrada.');
       return;
     }
+    setAssinaturaRect({ left: 140, top: 540, width: 220, height: 70 });
     setAssinando(item);
     setError('');
   };
@@ -137,14 +435,30 @@ export default function PortalDocumentosPage() {
     setError('');
 
     try {
+      const pageWidthCss = pageCanvasRef.current?.width || pageSurfaceRef.current?.clientWidth || pageCanvasRef.current?.clientWidth || 595;
+      const pageHeightCss = pageCanvasRef.current?.height || pageSurfaceRef.current?.clientHeight || pageCanvasRef.current?.clientHeight || 842;
+      const pdfWidth = pdfPageSizeRef.current?.width || pageWidthCss;
+      const pdfHeight = pdfPageSizeRef.current?.height || pageHeightCss;
+      const placement = convertDomRectToPdfPlacement({
+        rect: assinaturaRect,
+        pageWidthCss,
+        pageHeightCss,
+        pageSizeInPoints: { width: pdfWidth, height: pdfHeight },
+      });
+
       const payload = {
         status_leitura: 'Lido',
         assinado_em: new Date().toISOString(),
         arquivo_url: assinando.arquivo_url,
-        observacao: `Assinado eletronicamente pelo colaborador ${usuario?.nome_completo || 'colaborador'} em ${new Date().toISOString()} no final do documento.`,
+        observacao: `Assinado eletronicamente pelo colaborador ${usuario?.nome_completo || 'colaborador'} em ${new Date().toISOString()} na posição escolhida no documento.`,
         assinar_documento: true,
         assinatura_digital_url: usuario?.assinatura_digital_url || null,
         nome_assinatura: usuario?.nome_assinatura || usuario?.nome_completo || 'Colaborador',
+        assinatura_posicao_x: placement.x,
+        assinatura_posicao_y: placement.y,
+        assinatura_largura: placement.width,
+        assinatura_altura: placement.height,
+        assinatura_pagina: 1,
       };
 
       const response = await fetch(`/api/documentos/${assinando.id}`, {
@@ -186,13 +500,45 @@ export default function PortalDocumentosPage() {
 
       {error ? <p className="mb-4 text-sm text-red-600">{error}</p> : null}
 
+      <div className="card mb-4 grid gap-3 p-4 md:grid-cols-[1.3fr_0.8fr_0.8fr]">
+        <div>
+          <label htmlFor="busca-documentos" className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">
+            Buscar
+          </label>
+          <input
+            id="busca-documentos"
+            value={busca}
+            onChange={(event) => setBusca(event.target.value)}
+            placeholder="Nome do documento"
+          />
+        </div>
+
+        <div>
+          <label htmlFor="data-documentos" className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">
+            Data
+          </label>
+          <input id="data-documentos" type="date" value={dataFiltro} onChange={(event) => setDataFiltro(event.target.value)} />
+        </div>
+
+        <div>
+          <label htmlFor="status-documentos" className="mb-1 block text-xs font-semibold uppercase tracking-wide text-slate-500">
+            Status
+          </label>
+          <select id="status-documentos" value={statusFiltro} onChange={(event) => setStatusFiltro(event.target.value)}>
+            <option value="todos">Todos</option>
+            <option value="assinado">Assinados</option>
+            <option value="nao-assinado">Não assinados</option>
+          </select>
+        </div>
+      </div>
+
       <div className="space-y-3">
-        {items.length === 0 ? (
+        {filteredItems.length === 0 ? (
           <p className="rounded-2xl border border-dashed border-slate-200 p-8 text-center text-slate-500">
-            Nenhum documento ainda.
+            Nenhum documento encontrado com os filtros atuais.
           </p>
         ) : (
-          items.map((item) => {
+          filteredItems.map((item) => {
             const exigeAssinatura = Boolean(item.requer_assinatura);
             const jaLeu = item.status_leitura === 'Lido';
 
@@ -245,7 +591,7 @@ export default function PortalDocumentosPage() {
             <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
               <div>
                 <h3 className="text-lg font-extrabold">Assinar documento</h3>
-                <p className="text-sm text-slate-500">A assinatura será fixada no final do documento PDF.</p>
+                <p className="text-sm text-slate-500">A assinatura será fixada na parte inferior esquerda do documento PDF.</p>
               </div>
               <button type="button" className="btn-ghost" onClick={() => setAssinando(null)}>
                 Fechar
@@ -253,16 +599,45 @@ export default function PortalDocumentosPage() {
             </div>
 
             <div className="bg-slate-100 p-4">
-              <div className="relative overflow-hidden rounded-2xl border border-slate-200 bg-white">
-                <iframe src={assinando.arquivo_url} title={assinando.titulo_documento} className="h-[70vh] w-full bg-white" />
+              <div className="mb-3 flex items-center justify-between rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-600">
+                <span>Arraste e redimensione a assinatura dentro da página do documento.</span>
+                <span className="font-semibold text-ivm-blue">
+                  {`X ${assinaturaPdfPlacement.x.toFixed(1)} · Y ${assinaturaPdfPlacement.y.toFixed(1)}`}
+                </span>
+              </div>
 
+              <div className="relative overflow-auto rounded-2xl border border-slate-200 bg-slate-100 p-2" style={{ maxHeight: '78vh' }}>
                 {usuario?.assinatura_digital_url ? (
-                  <div className="absolute bottom-4 right-4 z-10 w-40 rounded-xl border border-ivm-blue/30 bg-white/85 p-2 shadow-lg backdrop-blur-sm">
-                    <img src={usuario.assinatura_digital_url} alt="Assinatura" className="h-12 w-full object-contain" />
-                  </div>
+                  <PdfDocumentPreview
+                    src={assinando.arquivo_url}
+                    signatureUrl={usuario.assinatura_digital_url}
+                    signatureRect={assinaturaRect}
+                    onSignatureRectChange={(nextRect) => {
+                      setAssinaturaRect(nextRect);
+                      const pageWidthCss = pageCanvasRef.current?.width || pageSurfaceRef.current?.clientWidth || pageCanvasRef.current?.clientWidth || 595;
+                      const pageHeightCss = pageCanvasRef.current?.height || pageSurfaceRef.current?.clientHeight || pageCanvasRef.current?.clientHeight || 842;
+                      const pdfWidth = pdfPageSizeRef.current?.width || pageWidthCss;
+                      const pdfHeight = pdfPageSizeRef.current?.height || pageHeightCss;
+                      const placement = convertDomRectToPdfPlacement({
+                        rect: nextRect,
+                        pageWidthCss,
+                        pageHeightCss,
+                        pageSizeInPoints: { width: pdfWidth, height: pdfHeight },
+                      });
+                      setAssinaturaPdfPlacement(placement);
+                    }}
+                    onPagePdfSizeChange={(nextSize) => {
+                      pdfPageSizeRef.current = nextSize;
+                    }}
+                    pageSurfaceRef={pageSurfaceRef}
+                    pageCanvasRef={pageCanvasRef}
+                    pageNumber={1}
+                  />
                 ) : (
-                  <div className="absolute bottom-4 right-4 z-10 rounded-full bg-white px-3 py-2 text-sm font-bold text-slate-600 shadow-lg">
-                    Assinatura do onboarding não cadastrada
+                  <div className="flex min-h-[70vh] items-center justify-center bg-white">
+                    <div className="rounded-full bg-white px-3 py-2 text-sm font-bold text-slate-600 shadow-lg">
+                      Assinatura do onboarding não cadastrada
+                    </div>
                   </div>
                 )}
               </div>
