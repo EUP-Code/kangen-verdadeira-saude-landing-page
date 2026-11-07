@@ -6,10 +6,6 @@ import Badge from '@/components/Badge';
 import ColaboradorShell from '@/components/ColaboradorShell';
 import { formatDateTime } from '@/lib/dates';
 
-if (typeof window !== 'undefined') {
-  pdfjsLib.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString();
-}
-
 const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
 
 const SIGNATURE_DEFAULT_SIZE = {
@@ -188,7 +184,7 @@ function PdfDocumentPreview({ src, signatureUrl, signatureRect, onSignatureRectC
     const renderPdf = async () => {
       const response = await fetch(src);
       const buffer = await response.arrayBuffer();
-      const pdf = await pdfjsLib.getDocument({ data: buffer }).promise;
+      const pdf = await pdfjsLib.getDocument({ data: buffer, disableWorker: true }).promise;
       const page = await pdf.getPage(pageNumber);
       const baseViewport = page.getViewport({ scale: 1 });
       const viewport = page.getViewport({ scale: 1.15 });
