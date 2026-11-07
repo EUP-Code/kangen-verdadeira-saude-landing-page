@@ -10,7 +10,7 @@ import BrandLogo from '@/components/BrandLogo';
 export default function LoginPage() {
   const router = useRouter();
   const [perfil, setPerfil] = useState('RH');
-  const [email, setEmail] = useState('master@ivm.org.br');
+  const [email, setEmail] = useState('');
   const [senha, setSenha] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -18,7 +18,7 @@ export default function LoginPage() {
   const handlePerfil = (next) => {
     setPerfil(next);
     setError('');
-    setEmail(next === 'RH' ? 'master@ivm.org.br' : 'colaborador@ivm.org.br');
+    setEmail('');
     setSenha('');
   };
 
