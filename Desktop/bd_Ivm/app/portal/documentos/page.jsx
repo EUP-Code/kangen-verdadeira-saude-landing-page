@@ -6,6 +6,9 @@ import Badge from '@/components/Badge';
 import ColaboradorShell from '@/components/ColaboradorShell';
 import { formatDateTime } from '@/lib/dates';
 
+const PDF_WORKER_SRC = new URL('pdfjs-dist/legacy/build/pdf.worker.mjs', import.meta.url).toString();
+pdfjsLib.GlobalWorkerOptions.workerSrc = PDF_WORKER_SRC;
+
 const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
 
 const SIGNATURE_DEFAULT_SIZE = {
@@ -113,6 +116,7 @@ function SignaturePlacementEditor({ pageSize, signatureRect, onChange, signature
       className="absolute inset-0"
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerUp}
       onPointerLeave={handlePointerUp}
       style={{ width: pageSize.width || '100%', height: pageSize.height || '100%' }}
     >
@@ -124,10 +128,12 @@ function SignaturePlacementEditor({ pageSize, signatureRect, onChange, signature
           width: signatureRect.width,
           height: signatureRect.height,
           cursor: 'move',
+          touchAction: 'none',
         }}
         onPointerDown={(event) => {
           event.preventDefault();
           event.stopPropagation();
+          event.currentTarget.setPointerCapture?.(event.pointerId);
 
           const pageRect = (pageCanvasRef?.current || pageSurfaceRef?.current)?.getBoundingClientRect();
           const localX = pageRect ? event.clientX - pageRect.left : 0;
@@ -152,6 +158,7 @@ function SignaturePlacementEditor({ pageSize, signatureRect, onChange, signature
           onPointerDown={(event) => {
             event.preventDefault();
             event.stopPropagation();
+            event.currentTarget.setPointerCapture?.(event.pointerId);
 
             const pageRect = (pageCanvasRef?.current || pageSurfaceRef?.current)?.getBoundingClientRect();
             const localX = pageRect ? event.clientX - pageRect.left : 0;
@@ -174,53 +181,106 @@ function SignaturePlacementEditor({ pageSize, signatureRect, onChange, signature
 function PdfDocumentPreview({ src, signatureUrl, signatureRect, onSignatureRectChange, onPagePdfSizeChange, pageNumber = 1, pageSurfaceRef, pageCanvasRef }) {
   const canvasRef = useRef(null);
   const previewRef = useRef(null);
+  const renderTaskRef = useRef(null);
+  const onPagePdfSizeChangeRef = useRef(onPagePdfSizeChange);
   const [pageRenderSize, setPageRenderSize] = useState({ width: 595, height: 842 });
+  const [pageDisplaySize, setPageDisplaySize] = useState({ width: 595, height: 842 });
   const [pagePdfSize, setPagePdfSize] = useState({ width: 595, height: 842 });
+  const [renderError, setRenderError] = useState('');
+
+  useEffect(() => {
+    onPagePdfSizeChangeRef.current = onPagePdfSizeChange;
+  }, [onPagePdfSizeChange]);
 
   useEffect(() => {
     if (!src) return;
 
     let active = true;
     const renderPdf = async () => {
-      const response = await fetch(src);
+      setRenderError('');
+      const response = await fetch(src, { cache: 'no-store' });
+      if (!response.ok) {
+        throw new Error(`Não foi possível carregar o documento (HTTP ${response.status}).`);
+      }
+
       const buffer = await response.arrayBuffer();
-      const pdf = await pdfjsLib.getDocument({ data: buffer, disableWorker: true }).promise;
+      if (!buffer.byteLength) {
+        throw new Error('O documento recebido está vazio.');
+      }
+
+      const loadingTask = pdfjsLib.getDocument({
+        data: buffer,
+        isEvalSupported: false,
+      });
+      const pdf = await loadingTask.promise;
       const page = await pdf.getPage(pageNumber);
       const baseViewport = page.getViewport({ scale: 1 });
       const viewport = page.getViewport({ scale: 1.15 });
       const canvas = canvasRef.current;
       if (!canvas || !active) return;
 
-      const context = canvas.getContext('2d');
+      const context = canvas.getContext('2d', { alpha: false });
+      if (!context) throw new Error('Não foi possível preparar a área de visualização do PDF.');
+
+      renderTaskRef.current?.cancel();
       canvas.width = viewport.width;
       canvas.height = viewport.height;
       canvas.style.width = `${viewport.width}px`;
       canvas.style.height = `${viewport.height}px`;
       canvas.style.display = 'block';
       canvas.style.background = 'white';
-      canvas.style.maxWidth = '100%';
       canvas.style.objectFit = 'contain';
 
-      await page.render({ canvasContext: context, viewport }).promise;
+      context.fillStyle = '#ffffff';
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      const renderTask = page.render({ canvasContext: context, viewport });
+      renderTaskRef.current = renderTask;
+      await renderTask.promise;
+      if (!active) return;
 
       const nextPageSize = { width: canvas.width || viewport.width, height: canvas.height || viewport.height };
       const nextPdfSize = { width: baseViewport.width, height: baseViewport.height };
       setPageRenderSize(nextPageSize);
+      setPageDisplaySize(nextPageSize);
       setPagePdfSize(nextPdfSize);
-      onPagePdfSizeChange?.(nextPdfSize);
+      onPagePdfSizeChangeRef.current?.(nextPdfSize);
     };
 
-    renderPdf().catch(() => undefined);
+    renderPdf().catch((renderErrorValue) => {
+      if (!active || renderErrorValue?.name === 'RenderingCancelledException') return;
+      setRenderError(renderErrorValue?.message || 'Não foi possível renderizar o PDF.');
+    });
     return () => {
       active = false;
+      renderTaskRef.current?.cancel();
     };
-  }, [onPagePdfSizeChange, pageNumber, src]);
+  }, [pageNumber, src]);
 
-  const safeSignatureRect = clampRectToPage(signatureRect, pageRenderSize);
+  useEffect(() => {
+    const preview = previewRef.current;
+    if (!preview) return undefined;
+
+    const updateDisplaySize = () => {
+      const availableWidth = Math.max(1, preview.clientWidth - 16);
+      const width = Math.min(pageRenderSize.width, availableWidth);
+      const scale = width / pageRenderSize.width;
+      setPageDisplaySize({
+        width,
+        height: pageRenderSize.height * scale,
+      });
+    };
+
+    updateDisplaySize();
+    const observer = new ResizeObserver(updateDisplaySize);
+    observer.observe(preview);
+    return () => observer.disconnect();
+  }, [pageRenderSize]);
+
+  const safeSignatureRect = clampRectToPage(signatureRect, pageDisplaySize);
   const livePlacement = convertDomRectToPdfPlacement({
     rect: safeSignatureRect,
-    pageWidthCss: pageRenderSize.width,
-    pageHeightCss: pageRenderSize.height,
+    pageWidthCss: pageDisplaySize.width,
+    pageHeightCss: pageDisplaySize.height,
     pageSizeInPoints: pagePdfSize,
   });
 
@@ -228,21 +288,26 @@ function PdfDocumentPreview({ src, signatureUrl, signatureRect, onSignatureRectC
     <div
       ref={previewRef}
       className="relative mx-auto overflow-auto rounded-2xl border border-slate-200 bg-slate-100"
-      style={{ maxWidth: '100%', maxHeight: '75vh', width: 'fit-content', padding: '8px' }}
+      style={{ maxWidth: `${pageRenderSize.width + 16}px`, maxHeight: '75vh', width: '100%', padding: '8px' }}
     >
       <div
         ref={pageSurfaceRef}
         className="relative"
         style={{
-          width: pageRenderSize.width,
-          height: pageRenderSize.height,
-          maxWidth: '100%',
+          width: pageDisplaySize.width,
+          height: pageDisplaySize.height,
         }}
       >
         <canvas ref={(node) => {
           canvasRef.current = node;
           if (pageCanvasRef) pageCanvasRef.current = node;
-        }} className="block bg-white" />
+        }} className="block bg-white" style={{ width: pageDisplaySize.width, height: pageDisplaySize.height }} />
+
+        {renderError ? (
+          <div className="absolute inset-0 flex items-center justify-center bg-white p-6 text-center text-sm font-semibold text-red-600">
+            {renderError}
+          </div>
+        ) : null}
 
         <div
           className="pointer-events-none absolute left-2 top-2 z-20 rounded-full border border-slate-200 bg-white/90 px-2 py-1 text-[10px] font-bold uppercase tracking-wide text-slate-700 shadow-sm"
@@ -252,7 +317,7 @@ function PdfDocumentPreview({ src, signatureUrl, signatureRect, onSignatureRectC
         </div>
 
         <SignaturePlacementEditor
-          pageSize={pageRenderSize}
+          pageSize={pageDisplaySize}
           signatureRect={safeSignatureRect}
           onChange={onSignatureRectChange}
           signatureUrl={signatureUrl}
@@ -431,8 +496,9 @@ export default function PortalDocumentosPage() {
     setError('');
 
     try {
-      const pageWidthCss = pageCanvasRef.current?.width || pageSurfaceRef.current?.clientWidth || pageCanvasRef.current?.clientWidth || 595;
-      const pageHeightCss = pageCanvasRef.current?.height || pageSurfaceRef.current?.clientHeight || pageCanvasRef.current?.clientHeight || 842;
+      const pageRect = (pageSurfaceRef.current || pageCanvasRef.current)?.getBoundingClientRect();
+      const pageWidthCss = pageRect?.width || 595;
+      const pageHeightCss = pageRect?.height || 842;
       const pdfWidth = pdfPageSizeRef.current?.width || pageWidthCss;
       const pdfHeight = pdfPageSizeRef.current?.height || pageHeightCss;
       const placement = convertDomRectToPdfPlacement({
@@ -583,7 +649,7 @@ export default function PortalDocumentosPage() {
 
       {assinando ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 p-4">
-          <div className="w-full max-w-5xl overflow-hidden rounded-3xl bg-white shadow-2xl">
+          <div className="flex max-h-[calc(100vh-2rem)] w-full max-w-5xl flex-col overflow-hidden rounded-3xl bg-white shadow-2xl">
             <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
               <div>
                 <h3 className="text-lg font-extrabold">Assinar documento</h3>
@@ -594,7 +660,7 @@ export default function PortalDocumentosPage() {
               </button>
             </div>
 
-            <div className="bg-slate-100 p-4">
+            <div className="min-h-0 flex-1 overflow-auto bg-slate-100 p-4">
               <div className="mb-3 flex items-center justify-between rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-600">
                 <span>Arraste e redimensione a assinatura dentro da página do documento.</span>
                 <span className="font-semibold text-ivm-blue">
@@ -610,8 +676,9 @@ export default function PortalDocumentosPage() {
                     signatureRect={assinaturaRect}
                     onSignatureRectChange={(nextRect) => {
                       setAssinaturaRect(nextRect);
-                      const pageWidthCss = pageCanvasRef.current?.width || pageSurfaceRef.current?.clientWidth || pageCanvasRef.current?.clientWidth || 595;
-                      const pageHeightCss = pageCanvasRef.current?.height || pageSurfaceRef.current?.clientHeight || pageCanvasRef.current?.clientHeight || 842;
+                      const pageRect = (pageSurfaceRef.current || pageCanvasRef.current)?.getBoundingClientRect();
+                      const pageWidthCss = pageRect?.width || 595;
+                      const pageHeightCss = pageRect?.height || 842;
                       const pdfWidth = pdfPageSizeRef.current?.width || pageWidthCss;
                       const pdfHeight = pdfPageSizeRef.current?.height || pageHeightCss;
                       const placement = convertDomRectToPdfPlacement({
