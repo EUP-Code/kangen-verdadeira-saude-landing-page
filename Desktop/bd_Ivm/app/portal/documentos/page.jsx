@@ -6,8 +6,8 @@ import Badge from '@/components/Badge';
 import ColaboradorShell from '@/components/ColaboradorShell';
 import { formatDateTime } from '@/lib/dates';
 
-const PDF_WORKER_SRC = new URL('pdfjs-dist/legacy/build/pdf.worker.mjs', import.meta.url).toString();
-pdfjsLib.GlobalWorkerOptions.workerSrc = PDF_WORKER_SRC;
+const PDFJS_VERSION = '6.4.299';
+pdfjsLib.GlobalWorkerOptions.workerSrc = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${PDFJS_VERSION}/legacy/build/pdf.worker.min.mjs`;
 
 const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
 
