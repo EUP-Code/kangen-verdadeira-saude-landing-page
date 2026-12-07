@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#0b2545" />
+    <meta name="description" content="Conheça as oportunidades Kangen e inscreva-se para ser um distribuidor em 2026." />
+    <title>Kangen Verdadeira Saúde | Seja um Distribuidor</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="styles.css" />
+    <script src="script.js" defer></script>
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="header-inner">
+        <a class="brand" href="#inicio" aria-label="Kangen Verdadeira Saúde, início">
+          <img class="brand-logo" src="logo-kangen-full.jpg" alt="Kangen Verdadeira Saúde" />
+        </a>
+        <h1 class="header-title">VAGAS LIMITADAS PARA<br />LÍDERES DE EXPANSÃO - 2026</h1>
+      </div>
+    </header>
+
+    <main id="inicio" class="page-content">
+      <section class="signup-panel" aria-labelledby="signup-title">
+        <div class="hero-photo" role="img" aria-label="Mulher sorrindo enquanto bebe um copo de água perto de uma janela"></div>
+        <div class="signup-content">
+          <h2 id="signup-title">Quero Ser um Distribuidor</h2>
+          <form id="signup-form">
+            <div class="form-fields">
+              <label class="field">
+                <span>Nome completo</span>
+                <input name="name" type="text" placeholder="Digite seu nome" autocomplete="name" minlength="3" required />
+              </label>
+              <label class="field">
+                <span>E-mail</span>
+                <input name="email" type="email" placeholder="seuemail@email.com" autocomplete="email" required />
+              </label>
+              <label class="field">
+                <span>WhatsApp</span>
+                <input id="phone" name="phone" type="tel" placeholder="(11) 99999-9999" autocomplete="tel" inputmode="numeric" maxlength="15" pattern="\(\d{2}\) \d{5}-\d{4}" aria-describedby="form-status" required />
+              </label>
+            </div>
+            <button class="submit-button" type="submit">Quero me Inscrever</button>
+            <p class="privacy-note">Ao se inscrever, você concorda com nossa <strong>Política de Privacidade.</strong></p>
+            <p id="form-status" class="form-status" role="status" aria-live="polite"></p>
+          </form>
+        </div>
+      </section>
+
+      <h2 class="benefits-title">Verdadeira Saúde é ter!</h2>
+      <section class="benefits" aria-label="Benefícios Kangen">
+        <article class="benefit">
+          <svg class="benefit-icon" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+            <path d="M13 8a5 5 0 0 0-5 5v4a5 5 0 0 0 5 5h2v-9h-2Zm22 0a5 5 0 0 1 5 5v4a5 5 0 0 1-5 5h-2v-9h2ZM15 17v6a9 9 0 0 0 18 0v-6" />
+            <path d="M24 32v4a8 8 0 0 0 16 0v-4" />
+            <circle cx="40" cy="29" r="3" />
+          </svg>
+          <h3>Saúde Física</h3>
+        </article>
+        <article class="benefit">
+          <svg class="benefit-icon" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+            <path d="M24 7c-5-3-11 0-11 5-5 0-8 5-6 9-4 4-2 10 3 12 0 5 5 8 10 6l4 4 4-4c5 2 10-1 10-6 5-2 7-8 3-12 2-4-1-9-6-9 0-5-6-8-11-5Z" />
+            <path d="M24 8v29m-1-25c-4-4-9-1-8 3m9 2c-5-4-10-1-9 4m9 2c-5-3-9 0-8 4m9-14c4-4 9-1 8 3m-8 2c5-4 10-1 9 4m-9 2c5-3 9 0 8 4m-12 6 3 5 3-5" />
+          </svg>
+          <h3>Saúde Mental</h3>
+        </article>
+        <article class="benefit">
+          <svg class="benefit-icon" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+            <path d="M7 39V27h7v12m5 0V20h7v19m5 0V25h7v14M6 22l12-11 8 7L42 6m-9 0h9v9" />
+          </svg>
+          <h3>Saúde Financeira</h3>
+        </article>
+      </section>
+    </main>
+
+    <footer class="site-footer">KANGEN VERDADEIRA SAÚDE <span aria-hidden="true">•</span> 2026 <span aria-hidden="true">•</span> Todos os direitos reservados</footer>
+  </body>
+</html>
